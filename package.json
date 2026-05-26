@@ -18,12 +18,12 @@
     "archiver": "^7.0.1",
     "concurrently": "^9.2.1",
     "express": "^5.1.0",
+    "jszip": "^3.10.1",
     "lucide-react": "^0.468.0",
     "multer": "^2.0.2",
     "pdf-lib": "^1.17.1",
-    "vite": "^7.1.7",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
-  },
-  "devDependencies": {}
+    "react-dom": "^19.1.1",
+    "vite": "^7.1.7"
+  }
 }

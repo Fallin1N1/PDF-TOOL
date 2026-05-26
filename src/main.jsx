@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import JSZip from "jszip";
+import { degrees, PDFDocument, rgb, StandardFonts } from "pdf-lib";
 import {
   ArrowLeft,
   BadgeInfo,
@@ -45,8 +47,8 @@ import {
 } from "lucide-react";
 import "./styles.css";
 
-const VERCEL_FUNCTION_PAYLOAD_LIMIT_MB = 4;
-const VERCEL_FUNCTION_PAYLOAD_LIMIT_BYTES = VERCEL_FUNCTION_PAYLOAD_LIMIT_MB * 1024 * 1024;
+const MAX_BROWSER_UPLOAD_MB = 50;
+const MAX_BROWSER_UPLOAD_BYTES = MAX_BROWSER_UPLOAD_MB * 1024 * 1024;
 
 const toolIcons = {
   merge: Files,
@@ -153,10 +155,8 @@ function App() {
     if (!activeTool || activeTool.status !== "ready") return;
 
     const uploadSize = files.reduce((total, file) => total + file.size, 0);
-    if (uploadSize > VERCEL_FUNCTION_PAYLOAD_LIMIT_BYTES) {
-      setStatus(
-        `Vercel Functions can only receive small payloads here. Keep the total upload under ${VERCEL_FUNCTION_PAYLOAD_LIMIT_MB} MB or use a separate file-processing server.`,
-      );
+    if (uploadSize > MAX_BROWSER_UPLOAD_BYTES) {
+      setStatus(`Keep the total upload under ${MAX_BROWSER_UPLOAD_MB} MB.`);
       return;
     }
 
@@ -174,38 +174,8 @@ function App() {
     setStatus("");
     setResult(null);
 
-    const formData = new FormData();
-    if (activeTool.mode === "multi") {
-      files.forEach((file) => formData.append("files", file));
-    } else {
-      formData.append("file", files[0]);
-    }
-    Object.entries(fields).forEach(([key, value]) => formData.append(key, value));
-
     try {
-      const response = await fetch(activeTool.endpoint, {
-        method: "POST",
-        body: formData,
-      });
-
-      if (!response.ok) {
-        throw new Error(await readErrorMessage(response));
-      }
-
-      if (activeTool.responseType === "json") {
-        setResult({ type: "json", data: await response.json(), tool: activeTool });
-      } else {
-        const blob = await response.blob();
-        const disposition = response.headers.get("content-disposition") || "";
-        const match = disposition.match(/filename="(.+)"/);
-        const filename = match?.[1] || "download";
-        setResult({
-          type: "file",
-          url: URL.createObjectURL(blob),
-          filename,
-          tool: activeTool,
-        });
-      }
+      setResult(await runBrowserPdfTool(activeTool, files, fields));
 
       navigate(`/download/${activeTool.id}`);
     } catch (error) {
@@ -266,20 +236,172 @@ function App() {
   );
 }
 
-async function readErrorMessage(response) {
-  const fallback =
-    response.status === 413
-      ? `Upload or generated file is too large for Vercel Functions. Keep files under ${VERCEL_FUNCTION_PAYLOAD_LIMIT_MB} MB total or move PDF processing to storage/server hosting without the 4.5 MB payload cap.`
-      : "Tool failed.";
-
-  const text = await response.text();
-  if (!text) return fallback;
-
-  try {
-    return JSON.parse(text).error || fallback;
-  } catch {
-    return fallback;
+async function runBrowserPdfTool(tool, files, fields) {
+  switch (tool.id) {
+    case "merge":
+      return fileResult(await mergePdfsInBrowser(files), "merged.pdf", tool);
+    case "split":
+      return fileResult(await splitPdfInBrowser(files[0]), "split-pages.zip", tool);
+    case "extract":
+      return fileResult(await extractPdfPagesInBrowser(files[0], fields.pages), "extracted-pages.pdf", tool);
+    case "rotate":
+      return fileResult(await rotatePdfPagesInBrowser(files[0], fields.degrees, fields.pages), "rotated.pdf", tool);
+    case "watermark":
+      return fileResult(await watermarkPdfInBrowser(files[0], fields.text), "watermarked.pdf", tool);
+    case "pdf-info":
+      return { type: "json", data: await getPdfInfoInBrowser(files[0]), tool };
+    default:
+      throw new Error("This tool is not available in browser mode yet.");
   }
+}
+
+function fileResult(blob, filename, tool) {
+  return {
+    type: "file",
+    url: URL.createObjectURL(blob),
+    filename,
+    tool,
+  };
+}
+
+async function mergePdfsInBrowser(files) {
+  const output = await PDFDocument.create();
+
+  for (const file of files) {
+    const source = await loadPdfFromFile(file);
+    const copiedPages = await output.copyPages(source, source.getPageIndices());
+    copiedPages.forEach((page) => output.addPage(page));
+  }
+
+  return pdfBlob(await output.save());
+}
+
+async function splitPdfInBrowser(file) {
+  const source = await loadPdfFromFile(file);
+  const zip = new JSZip();
+
+  for (const pageIndex of source.getPageIndices()) {
+    const output = await PDFDocument.create();
+    const [page] = await output.copyPages(source, [pageIndex]);
+    output.addPage(page);
+    zip.file(`${cleanBaseName(file.name)}-page-${pageIndex + 1}.pdf`, await output.save());
+  }
+
+  return zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+}
+
+async function extractPdfPagesInBrowser(file, pageRange) {
+  const source = await loadPdfFromFile(file);
+  const pageIndices = parsePageSelection(pageRange, source.getPageCount());
+  const output = await PDFDocument.create();
+  const pages = await output.copyPages(source, pageIndices);
+  pages.forEach((page) => output.addPage(page));
+  return pdfBlob(await output.save());
+}
+
+async function rotatePdfPagesInBrowser(file, degreesValue = "90", pageRange = "") {
+  const angle = Number(degreesValue || 90);
+  if (![90, 180, 270].includes(angle)) {
+    throw new Error("Rotation must be 90, 180, or 270 degrees.");
+  }
+
+  const document = await loadPdfFromFile(file);
+  const pageIndices = pageRange?.trim()
+    ? parsePageSelection(pageRange, document.getPageCount())
+    : document.getPageIndices();
+
+  for (const pageIndex of pageIndices) {
+    const page = document.getPage(pageIndex);
+    const currentAngle = page.getRotation().angle;
+    page.setRotation(degrees((currentAngle + angle) % 360));
+  }
+
+  return pdfBlob(await document.save());
+}
+
+async function watermarkPdfInBrowser(file, text = "Confidential") {
+  const stampText = text.trim();
+  if (!stampText) {
+    throw new Error("Enter watermark text.");
+  }
+
+  const document = await loadPdfFromFile(file);
+  const font = await document.embedFont(StandardFonts.HelveticaBold);
+
+  for (const page of document.getPages()) {
+    const { width, height } = page.getSize();
+    const fontSize = Math.max(28, Math.min(width, height) / 10);
+    const textWidth = font.widthOfTextAtSize(stampText, fontSize);
+
+    page.drawText(stampText, {
+      x: (width - textWidth) / 2,
+      y: height / 2,
+      size: fontSize,
+      font,
+      color: rgb(0.86, 0.18, 0.13),
+      opacity: 0.22,
+      rotate: degrees(-35),
+    });
+  }
+
+  return pdfBlob(await document.save());
+}
+
+async function getPdfInfoInBrowser(file) {
+  const document = await loadPdfFromFile(file);
+
+  return {
+    name: file.name,
+    size: file.size,
+    pages: document.getPageCount(),
+    title: document.getTitle() || "",
+    author: document.getAuthor() || "",
+    subject: document.getSubject() || "",
+    creator: document.getCreator() || "",
+    producer: document.getProducer() || "",
+    created: document.getCreationDate()?.toISOString() || "",
+    modified: document.getModificationDate()?.toISOString() || "",
+  };
+}
+
+async function loadPdfFromFile(file) {
+  return PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: false });
+}
+
+function pdfBlob(bytes) {
+  return new Blob([bytes], { type: "application/pdf" });
+}
+
+function parsePageSelection(value, pageCount) {
+  if (!value?.trim()) {
+    throw new Error("Enter pages to extract, for example 1-3, 7.");
+  }
+
+  const selected = new Set();
+  const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
+
+  for (const part of parts) {
+    const match = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!match) {
+      throw new Error(`Invalid page selection: ${part}`);
+    }
+
+    const start = Number(match[1]);
+    const end = Number(match[2] || match[1]);
+    if (start < 1 || end < start || end > pageCount) {
+      throw new Error(`Page selection ${part} is outside this PDF's ${pageCount} pages.`);
+    }
+
+    for (let page = start; page <= end; page += 1) {
+      selected.add(page - 1);
+    }
+  }
+
+  return [...selected].sort((a, b) => a - b);
+}
+
+function cleanBaseName(filename) {
+  return filename.replace(/\.pdf$/i, "").replace(/[^\w.-]+/g, "-") || "pdf";
 }
 
 function Header({ onHome }) {
