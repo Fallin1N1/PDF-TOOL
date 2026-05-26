@@ -10,6 +10,7 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronDown,
+  Clipboard,
   Crop,
   Download,
   Eraser,
@@ -35,15 +36,18 @@ import {
   Layers3,
   ListOrdered,
   LockKeyholeOpen,
+  Menu,
   Minimize2,
   PanelTop,
   RotateCw,
+  Search,
   Scissors,
   ShieldCheck,
   Sparkles,
   Stamp,
   Table2,
   Wrench,
+  X,
 } from "lucide-react";
 import "./styles.css";
 
@@ -405,21 +409,53 @@ function cleanBaseName(filename) {
 }
 
 function Header({ onHome }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const links = [
+    ["Upload", "#tools"],
+    ["Tools", "#tools"],
+    ["Docs", "/page/help-center"],
+    ["Changelog", "/page/api-roadmap"],
+  ];
+
   return (
     <header className="site-header">
-      <button className="site-logo" onClick={onHome} type="button">
-        <Sparkles size={22} />
-        <span>PDF Tool Suite</span>
-      </button>
-      <nav className="header-nav" aria-label="Primary">
-        <a href="#tools">Tools</a>
-        <a href="#security">Security</a>
-        <a href="#workflow">Workflow</a>
-        <a href="#footer">Contact</a>
+      <div className="nav-shell">
+        <button className="site-logo" onClick={onHome} type="button">
+          <span className="logo-mark">
+            <FileText size={16} />
+          </span>
+          <span>PDF Tool Suite</span>
+        </button>
+        <nav className="header-nav" aria-label="Primary">
+          {links.map(([label, href]) => (
+            <a href={href} key={label}>{label}</a>
+          ))}
+        </nav>
+        <div className="header-actions">
+          <a className="help-link" href="/page/help-center">Get Help</a>
+          <button className="button-primary-pill" onClick={onHome} type="button">
+            Start for Free
+          </button>
+        </div>
+        <button
+          aria-expanded={menuOpen}
+          aria-label="Open navigation menu"
+          className="mobile-menu-button"
+          onClick={() => setMenuOpen((open) => !open)}
+          type="button"
+        >
+          {menuOpen ? <X size={20} /> : <Menu size={20} />}
+        </button>
+      </div>
+      <nav className={menuOpen ? "mobile-drawer open" : "mobile-drawer"} aria-label="Mobile primary">
+        {links.map(([label, href]) => (
+          <a href={href} key={label} onClick={() => setMenuOpen(false)}>{label}</a>
+        ))}
+        <a href="/page/help-center" onClick={() => setMenuOpen(false)}>Get Help</a>
+        <button className="button-primary-pill" onClick={onHome} type="button">
+          Start for Free
+        </button>
       </nav>
-      <button className="header-action" onClick={onHome} type="button">
-        All Tools
-      </button>
     </header>
   );
 }
@@ -429,11 +465,53 @@ function HomePage({ activeCategory, catalog, onCategory, onTool, tools }) {
     <main className="app">
       <Header onHome={() => window.scrollTo({ top: 0, behavior: "smooth" })} />
       <section className="hero">
-        <h1>Every tool you need to work with PDFs in one place</h1>
-        <p>
-          Merge, split, compress, convert, rotate, unlock, watermark, scan, OCR, summarize,
-          translate, and prepare future Word, Excel, PowerPoint, and image tools.
-        </p>
+        <div className="hero-copy">
+          <span className="badge-tag">Developer-grade PDF workflows</span>
+          <h1>Every PDF workflow in one polished workspace</h1>
+          <p>
+            Merge, split, rotate, watermark, inspect, and prepare future conversion and AI tools
+            from a fast interface built for secure document work.
+          </p>
+          <div className="hero-actions">
+            <a className="button-accent-green-pill" href="#tools">Get Started</a>
+            <a className="button-secondary-pill" href="/page/help-center">Learn More</a>
+          </div>
+        </div>
+        <div className="hero-mockup" aria-label="PDF processing preview">
+          <div className="mockup-toolbar">
+            <span />
+            <span />
+            <span />
+            <button type="button"><Clipboard size={14} />Copy</button>
+          </div>
+          <div className="mockup-body">
+            <article className="pdf-preview">
+              <div className="pdf-line wide" />
+              <div className="pdf-line" />
+              <div className="pdf-block" />
+              <div className="pdf-annotation">OCR ready</div>
+            </article>
+            <aside className="tool-overlay">
+              <span><CheckCircle2 size={16} /> Merge complete</span>
+              <span><Sparkles size={16} /> AI roadmap</span>
+              <span><ShieldCheck size={16} /> Private files</span>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <section className="tools-section" id="tools" aria-label="Tools">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Tool library</p>
+            <h2>Choose a PDF action</h2>
+          </div>
+          <label className="search-pill">
+            <Search size={16} />
+            <span className="sr-only">Search documentation</span>
+            <input placeholder="Search documentation..." type="search" />
+          </label>
+        </div>
         <div className="filters" aria-label="Tool filters">
           <button
             className={activeCategory === "all" ? "filter active" : "filter"}
@@ -453,23 +531,24 @@ function HomePage({ activeCategory, catalog, onCategory, onTool, tools }) {
             </button>
           ))}
         </div>
-      </section>
-
-      <section className="tool-grid" id="tools" aria-label="Tools">
-        {tools.map((tool) => {
-          const Icon = toolIcons[tool.id] || FileSearch;
-          return (
-            <button className="tool-card" key={tool.id} onClick={() => onTool(tool.id)} type="button">
-              <span className="icon-box">
-                <Icon size={30} />
-              </span>
-              {tool.badge && <span className="badge">{tool.badge}</span>}
-              <strong>{tool.title}</strong>
-              <small>{tool.description}</small>
-              <em>{tool.status === "ready" ? "Open tool" : "Coming soon"}</em>
-            </button>
-          );
-        })}
+        <div className="tool-grid">
+          {tools.map((tool) => {
+            const Icon = toolIcons[tool.id] || FileSearch;
+            return (
+              <button className="tool-card card-base" key={tool.id} onClick={() => onTool(tool.id)} type="button">
+                <span className="icon-box">
+                  <Icon size={24} />
+                </span>
+                {tool.badge && <span className="badge-required">{tool.badge}</span>}
+                <strong>{tool.title}</strong>
+                <small>{tool.description}</small>
+                <em className={tool.status === "ready" ? "status-ready" : "status-planned"}>
+                  {tool.status === "ready" ? "Open tool" : "Coming soon"}
+                </em>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       <TrustSection />
@@ -489,7 +568,7 @@ function ToolPage({ files, fields, isWorking, onBack, onFiles, onFields, onRun, 
         <div className="empty-state">
           <FileSearch size={42} />
           <h1>Tool not found</h1>
-          <button className="primary" onClick={onBack} type="button">
+          <button className="button-primary-pill" onClick={onBack} type="button">
             <Home size={18} />
             Back Home
           </button>
@@ -501,7 +580,7 @@ function ToolPage({ files, fields, isWorking, onBack, onFiles, onFields, onRun, 
   return (
     <main className="app">
       <Header onHome={onBack} />
-      <button className="ghost-button" onClick={onBack} type="button">
+      <button className="button-ghost-rect page-back" onClick={onBack} type="button">
         <ArrowLeft size={18} />
         All Tools
       </button>
@@ -540,7 +619,7 @@ function ToolPage({ files, fields, isWorking, onBack, onFiles, onFields, onRun, 
               <div className="fields">
                 {tool.fields.map((field) => (
                   <label key={field.name}>
-                    <span>{field.label}</span>
+                    <span>{field.label} <em className="badge-required">REQUIRED</em></span>
                     <input
                       onChange={(event) =>
                         onFields((current) => ({ ...current, [field.name]: event.target.value }))
@@ -553,7 +632,7 @@ function ToolPage({ files, fields, isWorking, onBack, onFiles, onFields, onRun, 
               </div>
             )}
 
-            <button className="primary" type="submit">
+            <button className="button-accent-green-pill" type="submit">
               Process File
             </button>
 
@@ -604,11 +683,11 @@ function DownloadPage({ onHome, onTool, result, tool }) {
           </p>
         )}
         <div className="download-actions">
-          <button className="ghost-button" onClick={onTool} type="button">
+          <button className="button-secondary-pill" onClick={onTool} type="button">
             <ArrowLeft size={18} />
             Use Tool Again
           </button>
-          <button className="primary" onClick={onHome} type="button">
+          <button className="button-primary-pill" onClick={onHome} type="button">
             <Home size={18} />
             All Tools
           </button>
@@ -632,9 +711,9 @@ function TrustSection() {
         </p>
       </div>
       <div className="trust-badges">
-        <span>ISO27001 certified</span>
-        <span>Secure HTTPS connection</span>
-        <span>PDF Association ready</span>
+        <span><CheckCircle2 size={16} /> ISO27001 planning</span>
+        <span><CheckCircle2 size={16} /> Secure HTTPS connection</span>
+        <span><CheckCircle2 size={16} /> PDF Association ready</span>
       </div>
     </section>
   );
@@ -653,10 +732,10 @@ function HomeSections() {
           </p>
         </div>
         <div className="steps">
-          <span>1. Choose tool</span>
-          <span>2. Upload files</span>
-          <span>3. Process securely</span>
-          <span>4. Download result</span>
+          <span><code className="badge-type">01</code> Choose tool</span>
+          <span><code className="badge-type">02</code> Upload files</span>
+          <span><code className="badge-type">03</code> Process securely</span>
+          <span><code className="badge-type">04</code> Download result</span>
         </div>
       </section>
 
@@ -713,9 +792,6 @@ function Footer() {
           <a href="#footer">X</a>
           <a href="#footer">f</a>
           <a href="#footer">in</a>
-          <a href="#footer">◎</a>
-          <a href="#footer">♪</a>
-          <a href="#footer">●</a>
         </div>
         <p>Dev by techcloude</p>
       </div>
@@ -742,7 +818,7 @@ function InfoPage({ onHome, pageId }) {
             <span key={point}>{point}</span>
           ))}
         </div>
-        <button className="primary" onClick={onHome} type="button">
+        <button className="button-primary-pill" onClick={onHome} type="button">
           <Home size={18} />
           Back to Tools
         </button>
@@ -761,7 +837,7 @@ function NotFoundPage({ onHome }) {
         <p className="eyebrow">404</p>
         <h1>Page not found</h1>
         <p className="status">The page you opened does not exist yet.</p>
-        <button className="primary" onClick={onHome} type="button">
+        <button className="button-primary-pill" onClick={onHome} type="button">
           <Home size={18} />
           Back to Tools
         </button>
