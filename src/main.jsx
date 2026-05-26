@@ -45,6 +45,9 @@ import {
 } from "lucide-react";
 import "./styles.css";
 
+const VERCEL_FUNCTION_PAYLOAD_LIMIT_MB = 4;
+const VERCEL_FUNCTION_PAYLOAD_LIMIT_BYTES = VERCEL_FUNCTION_PAYLOAD_LIMIT_MB * 1024 * 1024;
+
 const toolIcons = {
   merge: Files,
   split: Scissors,
@@ -149,6 +152,14 @@ function App() {
     event.preventDefault();
     if (!activeTool || activeTool.status !== "ready") return;
 
+    const uploadSize = files.reduce((total, file) => total + file.size, 0);
+    if (uploadSize > VERCEL_FUNCTION_PAYLOAD_LIMIT_BYTES) {
+      setStatus(
+        `Vercel Functions can only receive small payloads here. Keep the total upload under ${VERCEL_FUNCTION_PAYLOAD_LIMIT_MB} MB or use a separate file-processing server.`,
+      );
+      return;
+    }
+
     if (activeTool.mode === "multi" && files.length < 2) {
       setStatus("Choose at least two PDF files.");
       return;
@@ -178,8 +189,7 @@ function App() {
       });
 
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.error || "Tool failed.");
+        throw new Error(await readErrorMessage(response));
       }
 
       if (activeTool.responseType === "json") {
@@ -254,6 +264,22 @@ function App() {
       tools={visibleTools}
     />
   );
+}
+
+async function readErrorMessage(response) {
+  const fallback =
+    response.status === 413
+      ? `Upload or generated file is too large for Vercel Functions. Keep files under ${VERCEL_FUNCTION_PAYLOAD_LIMIT_MB} MB total or move PDF processing to storage/server hosting without the 4.5 MB payload cap.`
+      : "Tool failed.";
+
+  const text = await response.text();
+  if (!text) return fallback;
+
+  try {
+    return JSON.parse(text).error || fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 function Header({ onHome }) {

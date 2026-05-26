@@ -11,10 +11,11 @@ import {
 import { toolCatalog } from "./tools/registry.js";
 
 const app = express();
+const vercelFunctionPayloadLimitBytes = 4 * 1024 * 1024;
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 50 * 1024 * 1024,
+    fileSize: vercelFunctionPayloadLimitBytes,
     files: 30,
   },
 });
@@ -109,6 +110,13 @@ app.post("/api/pdf/info", upload.single("file"), async (req, res, next) => {
 
 app.use((error, _req, res, _next) => {
   console.error(error);
+  if (error.code === "LIMIT_FILE_SIZE") {
+    return res.status(413).json({
+      error:
+        "This file is too large for the Vercel-hosted API. Keep uploads under 4 MB or move PDF processing to a separate backend.",
+    });
+  }
+
   const status = error.statusCode || 500;
   res.status(status).json({ error: error.message || "Something went wrong." });
 });
